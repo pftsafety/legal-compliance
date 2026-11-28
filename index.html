@@ -131,6 +131,21 @@
     .card.p { border-color: #C7D2FE; }
     .cstripe { height: 4px; }
     .cheader { padding: 12px 14px 9px; border-bottom: 1px solid var(--line); }
+    .cname.has-list { cursor: pointer; transition: color .15s; }
+    .cname.has-list:hover { color: var(--primary-d); }
+    .equip-count {
+      display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; vertical-align: middle;
+      font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 20px;
+      background: var(--primary-l); color: var(--primary-d); white-space: nowrap;
+    }
+    .equip-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .equip-table th {
+      position: sticky; top: 0; background: var(--bg); text-align: left; padding: 10px 14px;
+      font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--ink-2);
+      border-bottom: 1px solid var(--line);
+    }
+    .equip-table td { padding: 9px 14px; border-bottom: 1px solid var(--line); }
+    .equip-table tr:hover td { background: var(--primary-l); }
     .cname { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 12.5px; font-weight: 700; line-height: 1.4; }
     .cbody { padding: 11px 14px; flex: 1; display: flex; flex-direction: column; gap: 9px; }
     .crow { display: flex; justify-content: space-between; align-items: center; }
@@ -324,6 +339,7 @@
   /* ── STATE ── */
   var masterData = [], catColors = {}, catPalette = ['#0D9488','#4F46E5','#DB2777','#D97706','#0891B2','#65A30D','#9333EA','#DC2626'];
   var globalCardCounter = 0;
+  var equipHeader = [], equipRows = [], equipLicCol = 0;
   var statusFilter = 'all', catFilter = 'All';
   var uploadTarget = '', uploadPass = '';
   var swipedFooter = null;
@@ -350,7 +366,13 @@
   window.onload = function() {
     var o = { weekday:'short', year:'numeric', month:'short', day:'numeric' };
     document.getElementById('dateLbl').innerText = new Date().toLocaleDateString('en-US', o);
-    apiGet('getLicenseData').then(init).catch(function(err) {
+    apiGet('getEquipmentData').then(function(d) {
+      if (Array.isArray(d) && d.length > 1) {
+        equipHeader = d[0]; equipRows = d.slice(1);
+        equipLicCol = 0;
+        equipHeader.forEach(function(hd, i) { if (/licen[cs]e/i.test(hd || '')) equipLicCol = i; });
+      }
+    }).catch(function() {}).then(function() { return apiGet('getLicenseData'); }).then(init).catch(function(err) {
       document.getElementById('output').innerHTML =
         '<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i>Could not load data. ' + htmlEsc(err.toString()) + '</div>';
     });
@@ -487,7 +509,13 @@
       h += '<div class="renewal-flag" title="Renewal In Progress"><i class="fa-solid fa-flag"></i></div>';
     }
     h += '<div class="cstripe" style="background:' + color + '"></div>';
-    h += '<div class="cheader"><div class="cname">' + htmlEsc(name) + '</div></div>';
+    var equipCount = countEquipment(name);
+    if (equipCount > 0) {
+      h += '<div class="cheader"><div class="cname has-list js-equip" data-item="' + htmlAttr(name) + '" title="View equipment list">' + htmlEsc(name) +
+           ' <span class="equip-count"><i class="fa-solid fa-list-ul"></i> ' + equipCount + ' items</span></div></div>';
+    } else {
+      h += '<div class="cheader"><div class="cname">' + htmlEsc(name) + '</div></div>';
+    }
     h += '<div class="cbody">';
     h += '<div class="crow"><span class="clbl"><i class="fa-regular fa-id-card"></i> Cert No.</span><span class="cert">' + htmlEsc(cert||'—') + '</span></div>';
     h += '<div>';
@@ -600,6 +628,11 @@
       });
     });
 
+    /* Equipment list */
+    document.querySelectorAll('.js-equip').forEach(function(el) {
+      el.addEventListener('click', function() { openEquipment(el.getAttribute('data-item')); });
+    });
+
     /* Renewal-in-progress toggle */
     document.querySelectorAll('.js-renewal-toggle').forEach(function(btn) {
       btn.addEventListener('click', function() {
@@ -697,6 +730,54 @@
       alert('Error checking PIN: ' + err.toString());
       uploadPass = '';
     });
+  }
+
+  /* ── EQUIPMENT LIST ── */
+  function countEquipment(licenseName) {
+    var key = (licenseName || '').trim().toLowerCase(), n = 0;
+    for (var i = 0; i < equipRows.length; i++) {
+      if ((equipRows[i][equipLicCol] || '').trim().toLowerCase() === key) n++;
+    }
+    return n;
+  }
+
+  function openEquipment(licenseName) {
+    var key = licenseName.trim().toLowerCase();
+    var rows = equipRows.filter(function(r) { return (r[equipLicCol] || '').trim().toLowerCase() === key; });
+    var cols = [];
+    var hasSl = false;
+    for (var c = 0; c < equipHeader.length; c++) {
+      if (c === equipLicCol || !(equipHeader[c] || '').trim()) continue;
+      if (/^sl\.?\s*no\.?$/i.test(equipHeader[c].trim())) hasSl = true;
+      cols.push(c);
+    }
+    var h = '<div style="display:flex;flex-direction:column;height:100%;">';
+    h += '<div style="padding:12px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap;">';
+    h += '<div style="position:relative;flex:1;min-width:180px;"><i class="fa-solid fa-magnifying-glass" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--ink-3);font-size:12px;"></i>';
+    h += '<input type="text" id="equipSearch" class="search" style="width:100%;" placeholder="Search equipment…" oninput="filterEquipRows()"></div>';
+    h += '<span id="equipCount" style="font-size:12px;color:var(--ink-2);font-weight:600;">' + rows.length + ' items</span></div>';
+    h += '<div style="flex:1;overflow:auto;"><table class="equip-table"><thead><tr>' + (hasSl ? '' : '<th>#</th>');
+    cols.forEach(function(c) { h += '<th>' + htmlEsc(equipHeader[c]) + '</th>'; });
+    h += '</tr></thead><tbody id="equipBody">';
+    rows.forEach(function(r, i) {
+      h += '<tr>' + (hasSl ? '' : '<td class="mono">' + (i + 1) + '</td>');
+      cols.forEach(function(c) { h += '<td>' + htmlEsc(r[c] || '') + '</td>'; });
+      h += '</tr>';
+    });
+    h += '</tbody></table></div></div>';
+    document.getElementById('modalTitle').innerText = licenseName;
+    document.getElementById('mFrame').innerHTML = h;
+    document.getElementById('modal').style.display = 'flex';
+  }
+
+  function filterEquipRows() {
+    var q = document.getElementById('equipSearch').value.toLowerCase(), shown = 0;
+    document.querySelectorAll('#equipBody tr').forEach(function(tr) {
+      var match = tr.innerText.toLowerCase().includes(q);
+      tr.style.display = match ? '' : 'none';
+      if (match) shown++;
+    });
+    document.getElementById('equipCount').innerText = shown + ' items';
   }
 
   /* ── RENEWAL FLAG ── */

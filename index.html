@@ -138,14 +138,32 @@
       font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 20px;
       background: var(--primary-l); color: var(--primary-d); white-space: nowrap;
     }
-    .equip-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .mbox.wide { max-width: 1180px; }
+    .eq-top { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .eq-count { font-size: 12px; color: var(--ink-2); font-weight: 700; white-space: nowrap; }
+    .eq-chips { display: flex; gap: 6px; padding: 10px 20px; overflow-x: auto; border-bottom: 1px solid var(--line); background: #FAFBFD; }
+    .eq-chip {
+      border: 1px solid var(--line); background: #fff; border-radius: 20px; padding: 4px 12px; font-size: 11.5px;
+      font-weight: 600; color: var(--ink-2); cursor: pointer; white-space: nowrap; font-family: inherit; transition: all .15s;
+    }
+    .eq-chip b { font-weight: 700; color: var(--ink-3); margin-left: 3px; }
+    .eq-chip:hover { border-color: var(--primary); color: var(--primary-d); }
+    .eq-chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .eq-chip.on b { color: #CBD5E1; }
+    .equip-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+    .equip-table th, .equip-table td { white-space: nowrap; text-align: left; }
     .equip-table th {
-      position: sticky; top: 0; background: var(--bg); text-align: left; padding: 10px 14px;
-      font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--ink-2);
+      position: sticky; top: 0; z-index: 1; background: #F3F5F9; padding: 10px 16px;
+      font-size: 10.5px; text-transform: uppercase; letter-spacing: .6px; color: var(--ink-2);
       border-bottom: 1px solid var(--line);
     }
-    .equip-table td { padding: 9px 14px; border-bottom: 1px solid var(--line); }
-    .equip-table tr:hover td { background: var(--primary-l); }
+    .equip-table td { padding: 9px 16px; border-bottom: 1px solid #EEF0F5; }
+    .equip-table tbody tr:nth-child(even) td { background: #FAFBFD; }
+    .equip-table tbody tr.eq-row:hover td { background: var(--primary-l); }
+    .equip-table .eq-sl { width: 56px; color: var(--ink-3); font-family: 'IBM Plex Mono', monospace; font-size: 11.5px; }
+    .equip-table .eq-item { font-weight: 600; }
+    .eq-empty { color: #CBD5E1; }
+    .eq-none { text-align: center !important; padding: 40px 16px !important; color: var(--ink-2); }
     .cname { font-family: 'Plus Jakarta Sans', sans-serif; font-size: 12.5px; font-weight: 700; line-height: 1.4; }
     .cbody { padding: 11px 14px; flex: 1; display: flex; flex-direction: column; gap: 9px; }
     .crow { display: flex; justify-content: space-between; align-items: center; }
@@ -743,43 +761,103 @@
     return n;
   }
 
+  var equipActiveItem = '';
+  var equipCurrent = { name: '', cols: [], rows: [] };
+
   function openEquipment(licenseName) {
     var key = normKey(licenseName);
     var rows = equipRows.filter(function(r) { return normKey(r[equipLicCol]) === key; });
-    var cols = [];
-    var hasSl = false;
+    var cols = [], itemCol = -1, hasSl = false;
     for (var c = 0; c < equipHeader.length; c++) {
       if (c === equipLicCol || !(equipHeader[c] || '').trim()) continue;
-      if (/^sl\.?\s*no\.?$/i.test(equipHeader[c].trim())) hasSl = true;
+      var hd = equipHeader[c].trim();
+      if (/^sl\.?\s*no\.?$/i.test(hd)) hasSl = true;
+      if (itemCol < 0 && /^item/i.test(hd)) itemCol = c;
       cols.push(c);
     }
+    equipCurrent = { name: licenseName, cols: cols, rows: rows };
+    equipActiveItem = '';
+
+    var counts = {}, order = [];
+    if (itemCol >= 0) {
+      rows.forEach(function(r) {
+        var k = normKey(r[itemCol]); if (!k) return;
+        if (!counts[k]) { counts[k] = { label: (r[itemCol] || '').trim(), n: 0 }; order.push(k); }
+        counts[k].n++;
+      });
+    }
+
     var h = '<div style="display:flex;flex-direction:column;height:100%;">';
-    h += '<div style="padding:12px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;flex-wrap:wrap;">';
-    h += '<div style="position:relative;flex:1;min-width:180px;"><i class="fa-solid fa-magnifying-glass" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--ink-3);font-size:12px;"></i>';
-    h += '<input type="text" id="equipSearch" class="search" style="width:100%;" placeholder="Search equipment…" oninput="filterEquipRows()"></div>';
-    h += '<span id="equipCount" style="font-size:12px;color:var(--ink-2);font-weight:600;">' + rows.length + ' items</span></div>';
-    h += '<div style="flex:1;overflow:auto;"><table class="equip-table"><thead><tr>' + (hasSl ? '' : '<th>#</th>');
-    cols.forEach(function(c) { h += '<th>' + htmlEsc(equipHeader[c]) + '</th>'; });
+    h += '<div class="eq-top">';
+    h += '<div style="position:relative;flex:1;min-width:200px;"><i class="fa-solid fa-magnifying-glass" style="position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--ink-3);font-size:12px;"></i>';
+    h += '<input type="text" id="equipSearch" class="search" style="width:100%;" placeholder="Search by item, make, serial no., location…" oninput="filterEquipRows()"></div>';
+    h += '<span id="equipCount" class="eq-count">' + rows.length + ' items</span>';
+    h += '<button class="btn" onclick="exportEquipCsv()"><i class="fa-solid fa-file-arrow-down"></i> Export CSV</button></div>';
+
+    if (order.length > 1) {
+      h += '<div class="eq-chips"><button class="eq-chip on" data-k="" onclick="setEquipItem(this)">All <b>' + rows.length + '</b></button>';
+      order.forEach(function(k) {
+        h += '<button class="eq-chip" data-k="' + htmlAttr(k) + '" onclick="setEquipItem(this)">' + htmlEsc(counts[k].label) + ' <b>' + counts[k].n + '</b></button>';
+      });
+      h += '</div>';
+    }
+
+    h += '<div style="flex:1;overflow:auto;"><table class="equip-table"><thead><tr>' + (hasSl ? '' : '<th class="eq-sl">#</th>');
+    cols.forEach(function(c, ci) {
+      h += '<th' + (ci === 0 && hasSl ? ' class="eq-sl"' : '') + '>' + htmlEsc(equipHeader[c]) + '</th>';
+    });
     h += '</tr></thead><tbody id="equipBody">';
     rows.forEach(function(r, i) {
-      h += '<tr>' + (hasSl ? '' : '<td class="mono">' + (i + 1) + '</td>');
-      cols.forEach(function(c) { h += '<td>' + htmlEsc(r[c] || '') + '</td>'; });
+      var ik = itemCol >= 0 ? normKey(r[itemCol]) : '';
+      h += '<tr class="eq-row" data-i="' + i + '" data-item="' + htmlAttr(ik) + '">' + (hasSl ? '' : '<td class="eq-sl">' + (i + 1) + '</td>');
+      cols.forEach(function(c, ci) {
+        var v = (r[c] || '').trim();
+        var cls = (ci === 0 && hasSl) ? 'eq-sl' : (c === itemCol ? 'eq-item' : '');
+        h += '<td' + (cls ? ' class="' + cls + '"' : '') + '>' + (v ? htmlEsc(v) : '<span class="eq-empty">—</span>') + '</td>';
+      });
       h += '</tr>';
     });
+    h += '<tr id="equipNone" style="display:none"><td colspan="' + (cols.length + (hasSl ? 0 : 1)) + '" class="eq-none">No matching equipment</td></tr>';
     h += '</tbody></table></div></div>';
+
+    document.querySelector('.mbox').classList.add('wide');
     document.getElementById('modalTitle').innerText = licenseName;
     document.getElementById('mFrame').innerHTML = h;
     document.getElementById('modal').style.display = 'flex';
   }
 
+  function setEquipItem(btn) {
+    equipActiveItem = btn.getAttribute('data-k') || '';
+    document.querySelectorAll('.eq-chip').forEach(function(c) { c.classList.toggle('on', c === btn); });
+    filterEquipRows();
+  }
+
   function filterEquipRows() {
     var q = document.getElementById('equipSearch').value.toLowerCase(), shown = 0;
-    document.querySelectorAll('#equipBody tr').forEach(function(tr) {
-      var match = tr.innerText.toLowerCase().includes(q);
-      tr.style.display = match ? '' : 'none';
-      if (match) shown++;
+    document.querySelectorAll('#equipBody tr.eq-row').forEach(function(tr) {
+      var okQ = tr.innerText.toLowerCase().includes(q);
+      var okI = !equipActiveItem || tr.getAttribute('data-item') === equipActiveItem;
+      var show = okQ && okI;
+      tr.style.display = show ? '' : 'none';
+      if (show) shown++;
     });
-    document.getElementById('equipCount').innerText = shown + ' items';
+    document.getElementById('equipCount').innerText = shown + ' item' + (shown === 1 ? '' : 's');
+    document.getElementById('equipNone').style.display = shown ? 'none' : '';
+  }
+
+  function exportEquipCsv() {
+    var esc = function(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
+    var lines = [equipCurrent.cols.map(function(c) { return esc(equipHeader[c]); }).join(',')];
+    document.querySelectorAll('#equipBody tr.eq-row').forEach(function(tr) {
+      if (tr.style.display === 'none') return;
+      var r = equipCurrent.rows[parseInt(tr.getAttribute('data-i'), 10)];
+      lines.push(equipCurrent.cols.map(function(c) { return esc(r[c]); }).join(','));
+    });
+    var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (equipCurrent.name.replace(/[^a-z0-9]+/gi, '_').slice(0, 60) || 'equipment') + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }
 
   /* ── RENEWAL FLAG ── */
@@ -807,6 +885,7 @@
   }
   function openModal(url, title) {
     if (!url) return;
+    document.querySelector('.mbox').classList.remove('wide');
     if (url.includes('drive.google.com')) {
       var fid = driveFileId(url);
       if (fid) url = 'https://drive.google.com/file/d/' + fid + '/preview';
@@ -816,6 +895,7 @@
     document.getElementById('modal').style.display = 'flex';
   }
   function closeModal() {
+    document.querySelector('.mbox').classList.remove('wide');
     document.getElementById('modal').style.display = 'none';
     document.getElementById('mFrame').innerHTML = '';
   }

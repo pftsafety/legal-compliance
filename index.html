@@ -390,7 +390,7 @@
         equipLicCol = 0;
         equipHeader.forEach(function(hd, i) { if (/licen[cs]e/i.test(hd || '')) equipLicCol = i; });
       }
-    }).catch(function() {}).then(function() { return apiGet('getLicenseData'); }).then(init).catch(function(err) {
+    }).catch(function() {}).then(function() { return apiGet('getLicenseData'); }).then(init).then(openEquipFromHash).catch(function(err) {
       document.getElementById('output').innerHTML =
         '<div class="empty"><i class="fa-solid fa-triangle-exclamation"></i>Could not load data. ' + htmlEsc(err.toString()) + '</div>';
     });
@@ -775,7 +775,7 @@
       if (itemCol < 0 && /^item/i.test(hd)) itemCol = c;
       cols.push(c);
     }
-    equipCurrent = { name: licenseName, cols: cols, rows: rows };
+    equipCurrent = { name: licenseName, cols: cols, rows: rows, hasSl: hasSl };
     equipActiveItem = '';
 
     var counts = {}, order = [];
@@ -792,7 +792,8 @@
     h += '<div style="position:relative;flex:1;min-width:200px;"><i class="fa-solid fa-magnifying-glass" style="position:absolute;left:13px;top:50%;transform:translateY(-50%);color:var(--ink-3);font-size:12px;"></i>';
     h += '<input type="text" id="equipSearch" class="search" style="width:100%;" placeholder="Search by item, make, serial no., location…" oninput="filterEquipRows()"></div>';
     h += '<span id="equipCount" class="eq-count">' + rows.length + ' items</span>';
-    h += '<button class="btn" onclick="exportEquipCsv()"><i class="fa-solid fa-file-arrow-down"></i> Export CSV</button></div>';
+    h += '<button class="btn" onclick="exportEquipCsv()"><i class="fa-solid fa-file-arrow-down"></i> Export CSV</button>';
+    h += '<button class="btn pri" onclick="printEquipList()"><i class="fa-solid fa-print"></i> Print</button></div>';
 
     if (order.length > 1) {
       h += '<div class="eq-chips"><button class="eq-chip on" data-k="" onclick="setEquipItem(this)">All <b>' + rows.length + '</b></button>';
@@ -826,6 +827,15 @@
     document.getElementById('modal').style.display = 'flex';
   }
 
+  /* Opens the equipment list directly from an email link: ...#equip=<license name> */
+  function openEquipFromHash() {
+    var m = (location.hash || '').match(/^#equip=(.+)$/);
+    if (!m) return;
+    var name;
+    try { name = decodeURIComponent(m[1]); } catch (e) { return; }
+    if (countEquipment(name) > 0) openEquipment(name);
+  }
+
   function setEquipItem(btn) {
     equipActiveItem = btn.getAttribute('data-k') || '';
     document.querySelectorAll('.eq-chip').forEach(function(c) { c.classList.toggle('on', c === btn); });
@@ -843,6 +853,62 @@
     });
     document.getElementById('equipCount').innerText = shown + ' item' + (shown === 1 ? '' : 's');
     document.getElementById('equipNone').style.display = shown ? 'none' : '';
+  }
+
+  function printEquipList() {
+    var cur = equipCurrent, idxs = [];
+    document.querySelectorAll('#equipBody tr.eq-row').forEach(function(tr) {
+      if (tr.style.display !== 'none') idxs.push(parseInt(tr.getAttribute('data-i'), 10));
+    });
+    if (!idxs.length) { alert('Nothing to print.'); return; }
+    var filtered = idxs.length !== cur.rows.length;
+    var d = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    var css = [
+      '@page { size: A4 landscape; margin: 12mm; }',
+      '* { -webkit-print-color-adjust: exact; print-color-adjust: exact; }',
+      'body { font-family: Arial, Helvetica, sans-serif; color: #111; font-size: 10px; margin: 0; }',
+      '.brand { font-size: 9px; text-transform: uppercase; letter-spacing: .8px; color: #555; margin-bottom: 3px; }',
+      'h1 { font-size: 16px; margin: 0 0 3px; }',
+      '.sub { color: #555; font-size: 10px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 2px solid #111; }',
+      'table { width: 100%; border-collapse: collapse; }',
+      'thead { display: table-header-group; }',
+      'tr { page-break-inside: avoid; }',
+      'th { background: #E4E8EE; text-align: left; font-size: 9px; text-transform: uppercase; letter-spacing: .4px; padding: 5px 6px; border: 1px solid #888; }',
+      'td { padding: 4px 6px; border: 1px solid #B5B5B5; vertical-align: top; }',
+      'tbody tr:nth-child(even) td { background: #F5F6F8; }',
+      '.sl { width: 34px; text-align: center; color: #444; }'
+    ].join('');
+
+    var h = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + htmlEsc(cur.name) + '</title><style>' + css + '</style></head><body>';
+    h += '<div class="brand">Legal Compliance Portal &middot; Peroorkada Factory</div>';
+    h += '<h1>' + htmlEsc(cur.name) + '</h1>';
+    h += '<div class="sub">Equipment list &middot; ' + idxs.length + (filtered ? ' of ' + cur.rows.length : '') + ' items' + (filtered ? ' (filtered view)' : '') + ' &middot; Printed on ' + d + '</div>';
+    h += '<table><thead><tr>' + (cur.hasSl ? '' : '<th class="sl">#</th>');
+    cur.cols.forEach(function(c, ci) {
+      h += '<th' + (ci === 0 && cur.hasSl ? ' class="sl"' : '') + '>' + htmlEsc(equipHeader[c]) + '</th>';
+    });
+    h += '</tr></thead><tbody>';
+    idxs.forEach(function(i, n) {
+      var r = cur.rows[i];
+      h += '<tr>' + (cur.hasSl ? '' : '<td class="sl">' + (n + 1) + '</td>');
+      cur.cols.forEach(function(c, ci) {
+        h += '<td' + (ci === 0 && cur.hasSl ? ' class="sl"' : '') + '>' + htmlEsc((r[c] || '').trim()) + '</td>';
+      });
+      h += '</tr>';
+    });
+    h += '</tbody></table></body></html>';
+
+    var f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+    document.body.appendChild(f);
+    var doc = f.contentWindow.document;
+    doc.open(); doc.write(h); doc.close();
+    setTimeout(function() {
+      f.contentWindow.focus();
+      f.contentWindow.print();
+      setTimeout(function() { if (f.parentNode) f.parentNode.removeChild(f); }, 1500);
+    }, 250);
   }
 
   function exportEquipCsv() {

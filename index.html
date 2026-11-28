@@ -733,17 +733,19 @@
   }
 
   /* ── EQUIPMENT LIST ── */
+  function normKey(t) { return (t || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+
   function countEquipment(licenseName) {
-    var key = (licenseName || '').trim().toLowerCase(), n = 0;
+    var key = normKey(licenseName), n = 0;
     for (var i = 0; i < equipRows.length; i++) {
-      if ((equipRows[i][equipLicCol] || '').trim().toLowerCase() === key) n++;
+      if (normKey(equipRows[i][equipLicCol]) === key) n++;
     }
     return n;
   }
 
   function openEquipment(licenseName) {
-    var key = licenseName.trim().toLowerCase();
-    var rows = equipRows.filter(function(r) { return (r[equipLicCol] || '').trim().toLowerCase() === key; });
+    var key = normKey(licenseName);
+    var rows = equipRows.filter(function(r) { return normKey(r[equipLicCol]) === key; });
     var cols = [];
     var hasSl = false;
     for (var c = 0; c < equipHeader.length; c++) {
